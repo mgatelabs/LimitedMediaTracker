@@ -21,7 +21,7 @@ function hideLoading() {
 }
 
 function initApp() {
-  var keys = ["mediatracker_exclude", "mediatracker_folders", "mediatracker_filter"];
+  var keys = ["mediatracker_exclude", "mediatracker_folders", "mediatracker_filter", "lms_host", "lms_port", "lms_https", "lms_token"];
   browser.storage.local.get(keys, function (d) {
     var rawExclude = d["mediatracker_exclude"] || "";
     excludePatterns = rawExclude.split(";").map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean);
@@ -369,7 +369,7 @@ function buildGroupCard(name, grp) {
 
   var nameEl = document.createElement("span");
   nameEl.className = "group-card-name";
-  var typeLabel = { m3u8_vtt: "M3U8 & VTT", m3u8_audio: "M3U8 as Audio", file: "File", mp4: "MP4", mp3: "MP3", vtt: "VTT" };
+  var typeLabel = { m3u8_vtt: "M3U8 & VTT", m3u8: "M3U8", m3u8_audio: "M3U8 as Audio", file: "File", mp4: "MP4", mp3: "MP3", vtt: "VTT" };
   nameEl.textContent = (grp.displayName || name) + " – " + (typeLabel[grp.type] || "M3U8 & VTT");
   nameEl.title = grp.displayName || name;
 
@@ -483,6 +483,19 @@ function buildGroupCard(name, grp) {
   hdr.appendChild(nameEl);
   hdr.appendChild(countEl);
   if (autoBtn) hdr.appendChild(autoBtn);
+  // Send button — only when group has items
+  if (cnt > 0) {
+    var sendBtn = document.createElement("button");
+    sendBtn.className = "group-card-send";
+    sendBtn.textContent = "↑";
+    sendBtn.title = "Send to Limited Media Server queue";
+    (function (n, g) {
+      sendBtn.addEventListener("click", function () {
+        openQueueWindow([buildGroupPayload(n, g)]);
+      });
+    })(name, grp);
+    hdr.appendChild(sendBtn);
+  }
   hdr.appendChild(sortBtn);
   hdr.appendChild(cleanBtn);
   hdr.appendChild(closeBtn);
@@ -508,6 +521,13 @@ function buildGroupCard(name, grp) {
     vttBtn.addEventListener("click",  function () { assignSelected(name); });
     body.appendChild(m3u8Btn);
     body.appendChild(vttBtn);
+  } else if (type === "m3u8") {
+    var m3u8VBtn = makeTypeButton("M3U8", requests, function (r) {
+      return r.category === "STREAM" || r.mediaType === "STREAM" ||
+             /\.m3u8|\.mpd|master/i.test(r.url || "");
+    });
+    m3u8VBtn.addEventListener("click", function () { assignSelected(name); });
+    body.appendChild(m3u8VBtn);
   } else if (type === "m3u8_audio") {
     var m3u8ABtn = makeTypeButton("M3U8", requests, function (r) {
       return r.category === "STREAM" || r.mediaType === "STREAM" ||
@@ -758,6 +778,13 @@ $("prefsBtn").addEventListener("click", function () {
   $("prefsFolderPaste").value = "";
   $("prefsFolderError").style.display = "none";
   updateStorageUsage();
+  browser.storage.local.get(["lms_host", "lms_port", "lms_https", "lms_token"], function (d) {
+    $("lmsHost").value  = d["lms_host"]  || "";
+    $("lmsPort").value  = d["lms_port"]  || "";
+    $("lmsHttps").checked = !!d["lms_https"];
+    $("lmsToken").value = d["lms_token"] || "";
+    $("lmsTestResult").textContent = "";
+  });
   $("prefsBackdrop").classList.add("open");
 });
 
@@ -791,12 +818,56 @@ $("prefsCancelBtn").addEventListener("click", function () {
   $("prefsBackdrop").classList.remove("open");
 });
 
+$("lmsTestBtn").addEventListener("click", function () {
+  var host  = $("lmsHost").value.trim();
+  var port  = $("lmsPort").value.trim();
+  var https = $("lmsHttps").checked;
+  var token = $("lmsToken").value.trim();
+  var result = $("lmsTestResult");
+
+  if (!host || !port || !token) {
+    result.style.color = "#c33";
+    result.textContent = "Host, port, and token are required.";
+    return;
+  }
+
+  var scheme = https ? "https" : "http";
+  var url = scheme + "://" + host + ":" + port + "/api/auth/device-key-login";
+
+  result.style.color = "#888";
+  result.textContent = "Testing…";
+
+  var body = new URLSearchParams();
+  body.append("key", token);
+
+  fetch(url, { method: "POST", body: body })
+    .then(function (resp) {
+      if (resp.ok) {
+        result.style.color = "#2a2";
+        result.textContent = "✓ Connected successfully (HTTP " + resp.status + ")";
+      } else {
+        result.style.color = "#c33";
+        result.textContent = "✗ Server returned HTTP " + resp.status;
+      }
+    })
+    .catch(function (err) {
+      result.style.color = "#c33";
+      result.textContent = "✗ " + (err.message || "Connection failed");
+    });
+});
+
 $("prefsBackdrop").addEventListener("click", function (e) {
   if (e.target === this) this.classList.remove("open");
 });
 
 $("prefsSaveBtn").addEventListener("click", function () {
   savePrefs($("prefsExclude").value);
+  browser.storage.local.set({
+    "lms_host":  $("lmsHost").value.trim(),
+    "lms_port":  $("lmsPort").value.trim(),
+    "lms_https": $("lmsHttps").checked,
+    "lms_token": $("lmsToken").value.trim()
+  });
   $("prefsBackdrop").classList.remove("open");
   renderRequestList();
 });
@@ -1338,6 +1409,13 @@ $("exportAllBtn").addEventListener("click", doExportJson);
 // Menu items
 $("exportJsonBtn").addEventListener("click", function () { closeSplitMenus(); doExportJson(); });
 $("exportMdBtn").addEventListener("click",   function () { closeSplitMenus(); doExportMd(); });
+$("sendToServerBtn").addEventListener("click", function () {
+  closeSplitMenus();
+  var filled = buildExportData();
+  if (!filled.length) { alert("No groups have items yet."); return; }
+  var payloads = filled.map(function (name) { return buildGroupPayload(name, groups[name] || {}); });
+  openQueueWindow(payloads);
+});
 
 /* ── Clear helpers ── */
 function doClearFilled() {
@@ -1426,6 +1504,8 @@ function updateGenPreview() {
     var base = "S" + pad2(s) + "E" + pad2(e) + ext;
     if (type === "m3u8_audio_vtt") {
       names.push(base + "  " + base + "-A");
+    } else if (type === "m3u8_audio") {
+      names.push(base + "-A");
     } else {
       names.push(base);
     }
@@ -1472,7 +1552,9 @@ $("genConfirmBtn").addEventListener("click", function () {
   for (var e = from; e <= to; e++) {
     var base = "S" + pad2(s) + "E" + pad2(e) + ext;
     if (type === "m3u8_audio_vtt") {
-      entries.push({ name: base,           type: "m3u8_vtt" });
+      entries.push({ name: base,       type: "m3u8_vtt" });
+      entries.push({ name: base + "-A", type: "m3u8_audio" });
+    } else if (type === "m3u8_audio") {
       entries.push({ name: base + "-A", type: "m3u8_audio" });
     } else {
       entries.push({ name: base, type: type });
@@ -1528,6 +1610,76 @@ function updateSummary() {
     "Requests: " + total + "  |  Media: " + media + "  |  Groups: " + gCount +
     (isPaused ? "  |  PAUSED" : "");
 }
+
+/* ═══════════════════════ Queue / Send to Server ═══════════════════════ */
+
+var queueWindowId = null;
+
+function buildGroupPayload(name, grp) {
+  var folder = folderById(grp.folderId || "");
+  return {
+    key:        name,
+    displayName: grp.displayName || name,
+    type:       grp.type || "m3u8_vtt",
+    folderId:   grp.folderId || "",
+    folderName: folder ? folder.name : (grp.folderId || "No Folder"),
+    requests:   (grp.requests || []).map(function (r) {
+      return {
+        url:         r.url || "",
+        mediaType:   r.mediaType || "",
+        category:    r.category || "",
+        originHeader:(r.originHeader && r.originHeader !== "-") ? r.originHeader : "",
+        referer:     (r.referer && r.referer !== "-") ? r.referer : "",
+        originUrl:   (r.originUrl && r.originUrl !== "-") ? r.originUrl : "",
+        documentUrl: (r.documentUrl && r.documentUrl !== "-") ? r.documentUrl : ""
+      };
+    })
+  };
+}
+
+function openQueueWindow(payloads) {
+  // Try to reuse existing queue window
+  if (queueWindowId !== null) {
+    browser.windows.get(queueWindowId).then(function () {
+      browser.windows.update(queueWindowId, { focused: true });
+      browser.runtime.sendMessage({ action: "queue-add", items: payloads }).catch(function () {});
+    }).catch(function () {
+      queueWindowId = null;
+      openQueueWindow(payloads);
+    });
+    return;
+  }
+
+  browser.windows.create({
+    url:    browser.runtime.getURL("queue.html"),
+    type:   "popup",
+    width:  620,
+    height: 520
+  }).then(function (win) {
+    queueWindowId = win.id;
+    // Give the window a moment to init before sending items
+    setTimeout(function () {
+      browser.runtime.sendMessage({ action: "queue-add", items: payloads }).catch(function () {});
+    }, 800);
+  });
+}
+
+// Listen for completion signals from the queue window
+browser.runtime.onMessage.addListener(function (msg) {
+  if (msg.action === "queue-group-done") {
+    // Everything succeeded — remove the group entirely so the user doesn't have to manage it
+    browser.runtime.sendMessage({ action: "group-delete", name: msg.groupKey }, function () {
+      touchedGroups.delete(msg.groupKey);
+      loadGroups();
+    });
+  } else if (msg.action === "queue-group-failed") {
+    // Keep the group but clear its items so they can be re-assigned and re-sent
+    browser.runtime.sendMessage({ action: "group-clear-items", name: msg.groupKey }, function () {
+      touchedGroups.add(msg.groupKey);
+      loadGroups();
+    });
+  }
+});
 
 /* ═══════════════════════════ Util ════════════════════════════ */
 function truncate(s, n) {

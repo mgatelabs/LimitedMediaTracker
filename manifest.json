@@ -45,7 +45,9 @@
     {
       "resources": [
         "window.html",
-        "window.js"
+        "window.js",
+        "queue.html",
+        "queue.js"
       ],
       "matches": [
         "<all_urls>"

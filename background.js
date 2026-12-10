@@ -82,7 +82,7 @@ function deleteGroup(name) {
 
 function updateGroupType(name, newType) {
   if (!groups[name]) return false;
-  const validTypes = ['m3u8_vtt', 'm3u8_audio', 'file', 'mp4', 'mp3', 'vtt'];
+  const validTypes = ['m3u8_vtt', 'm3u8', 'm3u8_audio', 'file', 'mp4', 'mp3', 'vtt'];
   if (!validTypes.includes(newType)) return false;
   groups[name].type = newType;
   saveState();

@@ -470,6 +470,19 @@
     }
     .group-card-sort:hover { color: #4a8; }
 
+    .group-card-send {
+      background: none;
+      border: 1px solid #aac;
+      border-radius: 3px;
+      cursor: pointer;
+      color: #448;
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 1;
+      padding: 1px 5px;
+    }
+    .group-card-send:hover { background: #dce8ff; border-color: #448; }
+
     .group-card-body {
       padding: 6px 8px;
       display: flex;
@@ -804,6 +817,7 @@
         <input type="text" id="newGroupInput" placeholder="Group name…" style="flex:1;min-width:60px;">
         <select id="newGroupType">
           <option value="m3u8_vtt">M3U8 &amp; VTT</option>
+          <option value="m3u8">M3U8</option>
           <option value="m3u8_audio">M3U8 as Audio</option>
           <option value="file">File</option>
           <option value="mp4">MP4</option>
@@ -829,6 +843,7 @@
           <div class="split-menu" id="exportMenu">
             <button id="exportJsonBtn">Copy JSON (clipboard)</button>
             <button id="exportMdBtn">Download Markdown</button>
+            <button id="sendToServerBtn">Send to Server…</button>
           </div>
         </div>
 
@@ -874,6 +889,7 @@
         <label>Type</label>
         <select id="genType">
           <option value="m3u8_vtt">M3U8 &amp; VTT</option>
+          <option value="m3u8">M3U8</option>
           <option value="m3u8_audio">M3U8 as Audio</option>
           <option value="m3u8_audio_vtt">M3U8 + Audio + VTT (paired)</option>
           <option value="file">File</option>
@@ -936,6 +952,28 @@
         <input type="file" id="prefsImportFile" accept=".json,application/json" style="display:none;">
       </div>
       <div id="prefsImportError" style="font-size:10px;color:#c33;margin-top:4px;display:none;"></div>
+
+      <!-- Limited Media Server Connection -->
+      <div class="pref-section-title">Limited Media Server Connection</div>
+      <div style="font-size:11px;color:#666;margin-bottom:8px;">
+        Connect to a local Limited Media Server instance using a device token.
+      </div>
+      <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;margin-bottom:8px;">
+        <label style="font-size:11px;white-space:nowrap;">Host</label>
+        <input type="text" id="lmsHost" placeholder="192.168.1.100" style="padding:4px 6px;font-size:11px;border:1px solid #bbb;border-radius:3px;">
+        <label style="font-size:11px;white-space:nowrap;">Port</label>
+        <input type="number" id="lmsPort" placeholder="5000" min="1" max="65535" style="padding:4px 6px;font-size:11px;border:1px solid #bbb;border-radius:3px;width:100px;">
+        <label style="font-size:11px;white-space:nowrap;">HTTPS</label>
+        <label style="font-size:11px;display:flex;align-items:center;gap:5px;">
+          <input type="checkbox" id="lmsHttps"> Use HTTPS (self-signed certs are your responsibility)
+        </label>
+        <label style="font-size:11px;white-space:nowrap;">Device Token</label>
+        <input type="text" id="lmsToken" placeholder="Paste device token here…" style="padding:4px 6px;font-size:11px;border:1px solid #bbb;border-radius:3px;font-family:'Consolas',monospace;">
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+        <button id="lmsTestBtn">Test Connection</button>
+        <span id="lmsTestResult" style="font-size:11px;"></span>
+      </div>
 
       <!-- Storage usage -->
       <div class="pref-section-title">Storage</div>
