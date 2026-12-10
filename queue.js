@@ -140,8 +140,9 @@ function buildQueueItem(grp) {
       return r.category === "STREAM" || r.mediaType === "STREAM" || /\.m3u8|\.mpd|master/i.test(r.url || "");
     });
     if (streamReqs.length) {
-      var suffix = type === "m3u8_audio" ? "-A" : "";
-      jobs.push(makeJob("m3u8", name + suffix, streamReqs));
+      // Use the group name as-is — it already carries any uniqueness
+      // marker (e.g. "S01E05A"); the queue must not add a second suffix.
+      jobs.push(makeJob("m3u8", name, streamReqs));
     }
 
   } else if (type === "vtt") {
