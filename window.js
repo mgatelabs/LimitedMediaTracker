@@ -67,7 +67,7 @@ function renderFolderDropdown() {
   knownFolders.forEach(function (f) {
     var o = document.createElement("option");
     o.value = f.id;
-    o.textContent = f.name;
+    o.textContent = f.name.length > 50 ? f.name.slice(0, 50) + "…" : f.name;
     sel.appendChild(o);
   });
   // Restore previous selection if still valid
@@ -785,7 +785,22 @@ $("prefsBtn").addEventListener("click", function () {
     $("lmsToken").value = d["lms_token"] || "";
     $("lmsTestResult").textContent = "";
   });
+  setPrefsTab("folders");   // default tab on open
   $("prefsBackdrop").classList.add("open");
+});
+
+function setPrefsTab(name) {
+  document.querySelectorAll(".pref-tab").forEach(function (btn) {
+    btn.classList.toggle("active", btn.dataset.preftab === name);
+  });
+  document.querySelectorAll(".pref-pane").forEach(function (pane) {
+    pane.classList.toggle("active", pane.id === "prefsPane-" + name);
+  });
+}
+
+$("prefsTabs").addEventListener("click", function (e) {
+  var tab = e.target.closest(".pref-tab");
+  if (tab) setPrefsTab(tab.dataset.preftab);
 });
 
 $("prefsExclude").addEventListener("input", function () {
@@ -1124,7 +1139,8 @@ function renderPrefsFolderList() {
 
     var nameSpan = document.createElement("span");
     nameSpan.className = "pf-name";
-    nameSpan.textContent = f.name;
+    nameSpan.title = f.name;   // full name on hover
+    nameSpan.textContent = f.name.length > 32 ? f.name.slice(0, 32) + "…" : f.name;
 
     var idSpan = document.createElement("span");
     idSpan.className = "pf-id";

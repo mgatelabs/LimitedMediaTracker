@@ -641,13 +641,47 @@
     }
 
     /* ── Preferences — folder list ── */
-    .pref-section-title {
+    .pref-tabs {
+      display: flex;
+      gap: 2px;
+      border-bottom: 1px solid #ccc;
+      margin-bottom: 12px;
+    }
+    .pref-tab {
+      padding: 6px 12px 5px;
+      border: 1px solid transparent;
+      border-bottom: none;
+      border-radius: 4px 4px 0 0;
+      background: none;
+      cursor: pointer;
       font-size: 11px;
+      color: #555;
+      white-space: nowrap;
+    }
+    .pref-tab:hover { background: #f0f0f0; }
+    .pref-tab.active {
+      background: #fff;
+      color: #111;
       font-weight: 600;
-      color: #444;
-      margin: 14px 0 6px;
-      border-top: 1px solid #ddd;
-      padding-top: 10px;
+      border-color: #ccc;
+      margin-bottom: -1px;
+      border-bottom: 1px solid #fff;
+    }
+    .pref-pane { display: none; }
+    .pref-pane.active { display: block; }
+    #prefsBackdrop .dialog {
+      width: 800px;
+      height: 510px;
+      display: flex;
+      flex-direction: column;
+    }
+    #prefsBackdrop .dialog h3,
+    #prefsBackdrop .pref-tabs,
+    #prefsBackdrop .dialog-actions { flex-shrink: 0; }
+    .pref-panes {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
     }
     .pref-folder-import {
       display: flex;
@@ -915,13 +949,16 @@
     <div class="dialog" style="min-width:460px;">
       <h3>Preferences</h3>
 
-      <!-- Exclusions -->
-      <div style="font-size:11px;color:#666;margin-bottom:8px;">
-        URL exclusion list — any request whose URL contains one of these strings will be hidden from the list.<br>
-        Separate entries with <strong>;</strong> &nbsp;·&nbsp; Saved automatically to local storage.
+      <!-- Tabs -->
+      <div class="pref-tabs" id="prefsTabs">
+        <button type="button" class="pref-tab active" data-preftab="folders">Folders &amp; Import / Export</button>
+        <button type="button" class="pref-tab" data-preftab="exclusions">Exclusions</button>
+        <button type="button" class="pref-tab" data-preftab="server">Server Connection</button>
       </div>
-      <textarea id="prefsExclude" rows="4" style="width:100%;padding:6px 8px;border:1px solid #bbb;border-radius:3px;font-size:11px;font-family:'Consolas',monospace;resize:vertical;" placeholder="e.g. master.m3u8;/ads/;tracking.js"></textarea>
-      <div style="font-size:10px;color:#aaa;margin-top:4px;" id="prefsCount"></div>
+
+      <div class="pref-panes">
+      <!-- Folders & Import / Export (default) -->
+      <div class="pref-pane active" id="prefsPane-folders">
 
       <!-- Known Folders -->
       <div class="pref-section-title" style="display:flex;align-items:center;justify-content:space-between;">
@@ -953,8 +990,29 @@
       </div>
       <div id="prefsImportError" style="font-size:10px;color:#c33;margin-top:4px;display:none;"></div>
 
+      <!-- Storage usage -->
+      <div class="pref-section-title">Storage</div>
+      <div style="font-size:11px;color:#666;margin-bottom:6px;" id="prefsStorageText">Calculating…</div>
+      <div style="height:8px;background:#e9ecef;border-radius:4px;overflow:hidden;margin-bottom:4px;">
+        <div id="prefsStorageBar" style="height:100%;width:0%;background:#448;border-radius:4px;transition:width 0.3s;"></div>
+      </div>
+
+      </div><!-- /prefsPane-folders -->
+
+      <!-- Exclusions -->
+      <div class="pref-pane" id="prefsPane-exclusions">
+      <div class="pref-section-title" style="margin-top:0;border-top:none;padding-top:0;">Exclusions</div>
+      <div style="font-size:11px;color:#666;margin-bottom:8px;">
+        URL exclusion list — any request whose URL contains one of these strings will be hidden from the list.<br>
+        Separate entries with <strong>;</strong> &nbsp;·&nbsp; Saved automatically to local storage.
+      </div>
+      <textarea id="prefsExclude" rows="4" style="width:100%;padding:6px 8px;border:1px solid #bbb;border-radius:3px;font-size:11px;font-family:'Consolas',monospace;resize:vertical;" placeholder="e.g. master.m3u8;/ads/;tracking.js"></textarea>
+      <div style="font-size:10px;color:#aaa;margin-top:4px;" id="prefsCount"></div>
+      </div><!-- /prefsPane-exclusions -->
+
       <!-- Limited Media Server Connection -->
-      <div class="pref-section-title">Limited Media Server Connection</div>
+      <div class="pref-pane" id="prefsPane-server">
+      <div class="pref-section-title" style="margin-top:0;border-top:none;padding-top:0;">Limited Media Server Connection</div>
       <div style="font-size:11px;color:#666;margin-bottom:8px;">
         Connect to a local Limited Media Server instance using a device token.
       </div>
@@ -968,19 +1026,14 @@
           <input type="checkbox" id="lmsHttps"> Use HTTPS (self-signed certs are your responsibility)
         </label>
         <label style="font-size:11px;white-space:nowrap;">Device Token</label>
-        <input type="text" id="lmsToken" placeholder="Paste device token here…" style="padding:4px 6px;font-size:11px;border:1px solid #bbb;border-radius:3px;font-family:'Consolas',monospace;">
+        <input type="password" id="lmsToken" placeholder="Paste device token here…" style="padding:4px 6px;font-size:11px;border:1px solid #bbb;border-radius:3px;font-family:'Consolas',monospace;">
       </div>
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
         <button id="lmsTestBtn">Test Connection</button>
         <span id="lmsTestResult" style="font-size:11px;"></span>
       </div>
-
-      <!-- Storage usage -->
-      <div class="pref-section-title">Storage</div>
-      <div style="font-size:11px;color:#666;margin-bottom:6px;" id="prefsStorageText">Calculating…</div>
-      <div style="height:8px;background:#e9ecef;border-radius:4px;overflow:hidden;margin-bottom:4px;">
-        <div id="prefsStorageBar" style="height:100%;width:0%;background:#448;border-radius:4px;transition:width 0.3s;"></div>
-      </div>
+      </div><!-- /prefsPane-server -->
+      </div><!-- /pref-panes -->
 
       <div class="dialog-actions" style="margin-top:14px;">
         <button id="prefsCancelBtn">Cancel</button>
