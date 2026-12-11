@@ -255,7 +255,7 @@ function extractRequestInfo(details) {
   }
 
   return {
-    id:          details.id,
+    id:          details.requestId,
     url:         url,
     method:      details.method || '-',
     host:        parsedUrl ? parsedUrl.host : '-',
@@ -275,7 +275,7 @@ function extractRequestInfo(details) {
 // Capture Referer and Origin request headers
 chrome.webRequest.onBeforeSendHeaders.addListener(function (details) {
   if (isPaused) return;
-  const entry = requestMap[details.id];
+  const entry = requestMap[details.requestId];
   if (!entry || !details.requestHeaders) return;
   for (const h of details.requestHeaders) {
     const name = h.name.toLowerCase();
@@ -312,12 +312,15 @@ chrome.webRequest.onBeforeRequest.addListener(function (details) {
   // Enforce max log size — drop oldest entry when at cap
   if (requestLog.length >= LOG_MAX) {
     const removed = requestLog.shift();
-    if (removed) delete urlSet[removed.url];
+    if (removed) {
+      delete urlSet[removed.url];
+      delete requestMap[removed.id];
+    }
   }
 
   requestLog.push(info);
   urlSet[info.url] = info;   // store reference for hit counting
-  requestMap[details.id] = info;   // index by id for header lookup
+  requestMap[details.requestId] = info;   // index by id for header lookup
 
   return { cancel: false };
 }, {
@@ -388,54 +391,30 @@ function extractEpisodeIdentifier(url) {
 chrome.webRequest.onCompleted.addListener(function (details) {
   if (isPaused) return;
 
-  const entry = requestLog.find(e => e.id === details.id);
+  const entry = requestMap[details.requestId];
   if (entry) {
-    entry.statusCode = details.responseStatusCode;
+    entry.statusCode = details.statusCode;
     entry.responseStarted = new Date().toISOString();
-    
-    // Try to match group based on type
-    if (entry.mediaType && entry.mediaType !== false) {
-      findAndAssignGroup(entry);
-    }
-    
-    saveState();
   }
 }, {
   urls: ['<all_urls>']
 });
 
-// Try to find the right group for a request based on URL patterns
-function findAndAssignGroup(request) {
-  const url = (request.url || '').toLowerCase();
-  
-  // For stream manifests, look for related media in recent history
-  if (url.includes('m3u8') && !groups[request.originUrl.split('/').slice(-1)[0].replace(/[#?]/g,'')]?.requests) {
-    const basePath = request.originUrl.replace(/#.*/, '').split('/');
-    const lastDir = basePath.slice(0, -1).pop() || '';
-    
-    for (const groupName of groupOrder) {
-      // Try to match base path or filename
-      if (groupName.toLowerCase().includes(lastDir.toLowerCase()) || 
-          groupName.match(/\d/) && url.includes(groupName.replace(/[^0-9]/g,''))) {
-        addRequestToGroup(groupName, request);
-        return;
-      }
-    }
-  }
-}
-
 // Capture error status codes
 chrome.webRequest.onErrorOccurred.addListener(function (details) {
   if (isPaused) return;
 
-  const existingEntry = requestLog.find(e => e.id === details.id);
+  const existingEntry = requestMap[details.requestId];
   if (!existingEntry) {
+    // Same rules as onBeforeRequest: excluded or already-logged URLs stay out
+    if (isExcluded(details.url) || urlSet[details.url]) return;
     const info = extractRequestInfo({
-      id: Date.now(), url: details.url || 'Unknown URL', type: 'other'
+      requestId: details.requestId, url: details.url || 'Unknown URL', type: 'other'
     });
     info.statusCode = -1;
     if (!passesFilter(info.url, info.category)) return;
     requestLog.push(info);
+    urlSet[info.url] = info;
     saveState();
   } else {
     existingEntry.statusCode = -1;
