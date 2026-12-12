@@ -34,7 +34,7 @@ var fixerRunning = false;
         errorMsg:       string
       }
     ],
-    fixJob:      null | { state, taskId, progress, errorMsg },
+    fixJob:      null | { state, taskId, progress, errorMsg },  // folder-scoped: shared by every item in the folder
     overallState: "pending"|"running"|"done"|"failed"
   }
 ─────────────────────────────────────────────────────────────── */
@@ -74,12 +74,11 @@ document.addEventListener("DOMContentLoaded", function () {
             job.candidateIndex = 0;
           }
         });
-        // Reset fix job too if it failed
-        if (item.fixJob && item.fixJob.state === "failed") {
-          item.fixJob = makeFixer();
-        }
       }
     });
+    // Note: the fix job is deliberately NOT re-armed here. It runs only when
+    // the user explicitly clicks Fix Folder, and a failed fix must be removed
+    // and re-added rather than auto-retried.
     saveQueue();
     renderQueue();
     tick();
@@ -113,6 +112,20 @@ document.addEventListener("DOMContentLoaded", function () {
 ══════════════════════════════════════════════════════════════ */
 function makeFixer() {
   return { state: "pending", taskId: null, progress: 0, errorMsg: "" };
+}
+
+/* Fix jobs are folder-scoped: one shared object across every item in the
+   folder, so the Fix Folder button lives in the folder toolbar. */
+function itemsInFolder(fid) {
+  return queueItems.filter(function (it) { return it.folderId === fid; });
+}
+function getFixJobFor(fid) {
+  var list = itemsInFolder(fid);
+  for (var i = 0; i < list.length; i++) if (list[i].fixJob) return list[i].fixJob;
+  return null;
+}
+function setFixJobFor(fid, fix) {
+  itemsInFolder(fid).forEach(function (it) { it.fixJob = fix; });
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -171,7 +184,6 @@ function buildQueueItem(grp) {
     folderId:     grp.folderId || "",
     folderName:   grp.folderName || grp.folderId || "No Folder",
     jobs:         jobs,
-    fixJob:       null,   // created when user clicks Fix Folder
     overallState: "pending"
   };
 }
@@ -454,9 +466,14 @@ function checkItemCompletion(item) {
 /* ══════════════════════════════════════════════════════════════
    Tick
 ══════════════════════════════════════════════════════════════ */
-function advanceFixJob(item, promises) {
-  if (!item.fixJob) return;
-  var fix = item.fixJob;
+/* Fix jobs are folder-scoped: advance the folder's shared fix job at most
+   once per tick, using any item in the folder as the carrier. */
+function advanceFolderFix(fid, promises) {
+  var items = itemsInFolder(fid);
+  if (!items.length) return;
+  var item = items[0];
+  var fix  = item.fixJob;
+  if (!fix) return;
   if (fix.state === "pending" && !fixerRunning) {
     promises.push(sendFixJob(item));
   } else if (fix.state === "waiting") {
@@ -477,17 +494,21 @@ function tick() {
 
   var promises = [];
 
+  // Folder-scoped fix jobs: one per folder, advanced regardless of the
+  // per-item state (a done/failed item still has a pending/failed fix).
+  var folders = [];
   queueItems.forEach(function (item) {
-    // Fix job first: it can only exist once the media jobs are settled, and
-    // the Fix Folder button is only offered on settled items — so a done or
-    // failed item still needs this before the early return below.
-    var allSettled = item.jobs.every(function (j) {
-      return j.state === "done" || j.state === "failed" || j.state === "skipped";
-    });
-    if (allSettled) {
-      advanceFixJob(item, promises);
+    if (item.folderId && folders.indexOf(item.folderId) === -1) folders.push(item.folderId);
+  });
+  folders.forEach(function (fid) {
+    var fix = getFixJobFor(fid);
+    if (fix && (fix.state === "pending" || fix.state === "waiting" ||
+                fix.state === "sending" || fix.state === "queued" || fix.state === "running")) {
+      advanceFolderFix(fid, promises);
     }
+  });
 
+  queueItems.forEach(function (item) {
     if (item.overallState === "done" || item.overallState === "failed") {
       return;
     }
@@ -544,18 +565,90 @@ function renderQueue() {
   var folderOrder = [];
   var byFolder = {};
   queueItems.forEach(function (item) {
-    var fid = item.folderName || "No Folder";
+    // Group by real folder ID — the fix job and all folder operations are
+    // ID-scoped. (Grouping by display name here was a silent no-op for
+    // Fix Folder, since setFixJobFor looks items up by folderId.)
+    var fid = item.folderId || "";
     if (!byFolder[fid]) { byFolder[fid] = []; folderOrder.push(fid); }
     byFolder[fid].push(item);
   });
 
   list.innerHTML = "";
   folderOrder.forEach(function (fid) {
+    var items = byFolder[fid];
     var hdr = document.createElement("div");
     hdr.className = "queue-folder-header";
-    hdr.textContent = fid;
+    hdr.textContent = items[0].folderName || fid || "No Folder";
     list.appendChild(hdr);
-    byFolder[fid].forEach(function (item) { list.appendChild(renderItem(item)); });
+
+    // ── Folder toolbar: Fix Folder + shared fix job status ──
+    // The fixer only runs when the user starts it, and only while every
+    // item in the folder is done — so new groups added to the folder keep
+    // the button disabled until they finish too.
+    var allDone = items.length > 0 && items.every(function (it) { return it.overallState === "done"; });
+    var fix = items[0].fixJob;
+    var toolbar = document.createElement("div");
+    toolbar.className = "queue-folder-toolbar";
+
+    // Enabled only when every item is done AND no fix job is present — so
+    // the fixer never starts on its own, never overwrites an in-flight fix,
+    // and a new group added to the folder re-locks it until that group is done.
+    var canStart = allDone && !fix;
+    var fixBtn = document.createElement("button");
+    fixBtn.className = "queue-item-send";
+    fixBtn.textContent = "Fix Folder";
+    fixBtn.title = fix
+      ? "A fix job is already here — remove it (×) to run a new one"
+      : (allDone ? "Run file fixer for this folder" : "Available once every item in this folder is done");
+    fixBtn.disabled = !canStart;
+    fixBtn.addEventListener("click", (function (fid) {
+      return function () {
+        setFixJobFor(fid, makeFixer());
+        saveQueue(); renderQueue(); tick();
+      };
+    })(fid));
+    toolbar.appendChild(fixBtn);
+
+    if (fix) {
+      var chip = document.createElement("span");
+      chip.className = "job-status " + fix.state;
+      chip.textContent = fix.state;
+      toolbar.appendChild(chip);
+      if (fix.taskId) {
+        var tid = document.createElement("span");
+        tid.className = "job-taskid";
+        tid.textContent = "#" + fix.taskId;
+        toolbar.appendChild(tid);
+      }
+      if ((fix.state === "queued" || fix.state === "running") && fix.progress > 0) {
+        var prog = document.createElement("span");
+        prog.className = "job-progress";
+        prog.textContent = fix.progress + "%";
+        toolbar.appendChild(prog);
+      }
+      if (fix.errorMsg) {
+        var err = document.createElement("span");
+        err.className = "job-error";
+        err.textContent = fix.errorMsg;
+        toolbar.appendChild(err);
+      }
+      var fixRemove = document.createElement("button");
+      fixRemove.className = "queue-item-remove";
+      fixRemove.textContent = "×";
+      fixRemove.title = "Remove the fix job (add it back with Fix Folder)";
+      fixRemove.addEventListener("click", (function (fid) {
+        return function () {
+          var f = getFixJobFor(fid);
+          if (f && (f.state === "queued" || f.state === "running" || f.state === "sending")) fixerRunning = false;
+          setFixJobFor(fid, null);
+          saveQueue(); renderQueue();
+        };
+      })(fid));
+      toolbar.appendChild(fixRemove);
+    }
+
+    list.appendChild(toolbar);
+    items.forEach(function (item) { list.appendChild(renderItem(item)); });
   });
 }
 
@@ -590,34 +683,12 @@ function renderItem(item) {
           job.progress = 0; job.errorMsg = ""; job.candidateIndex = 0;
         }
       });
-      if (it.fixJob && it.fixJob.state === "failed") it.fixJob = makeFixer();
       saveQueue(); renderQueue(); tick();
     };
   })(item));
-
-  /* Fix Folder button — appears once all media jobs are settled */
-  var allSettled = item.jobs.every(function (j) {
-    return j.state === "done" || j.state === "failed" || j.state === "skipped";
-  });
-  if (allSettled && !item.fixJob) {
-    var fixBtn = document.createElement("button");
-    fixBtn.className = "queue-item-send";
-    fixBtn.textContent = "Fix Folder";
-    fixBtn.title = "Run file fixer for this folder";
-    fixBtn.addEventListener("click", (function (it) {
-      return function () {
-        it.fixJob = makeFixer();
-        saveQueue(); renderQueue(); tick();
-      };
-    })(item));
-    hdr.appendChild(nameEl);
-    hdr.appendChild(statusChip);
-    hdr.appendChild(fixBtn);
-  } else {
-    hdr.appendChild(nameEl);
-    hdr.appendChild(statusChip);
-    hdr.appendChild(sendBtn);
-  }
+  hdr.appendChild(nameEl);
+  hdr.appendChild(statusChip);
+  hdr.appendChild(sendBtn);
 
   var removeBtn = document.createElement("button");
   removeBtn.className = "queue-item-remove";
@@ -625,8 +696,12 @@ function renderItem(item) {
   removeBtn.title = "Remove from queue";
   removeBtn.addEventListener("click", (function (it) {
     return function () {
-      // If fix job was in flight, release the fixer lock
-      if (it.fixJob && (it.fixJob.state === "queued" || it.fixJob.state === "running" || it.fixJob.state === "sending")) fixerRunning = false;
+      // If this item's folder's fix job is in flight and this is the last
+      // item in the folder, the fix job is orphaned — release the lock.
+      if (it.folderId && itemsInFolder(it.folderId).length <= 1) {
+        var f = getFixJobFor(it.folderId);
+        if (f && (f.state === "queued" || f.state === "running" || f.state === "sending")) fixerRunning = false;
+      }
       queueItems = queueItems.filter(function (qi) { return qi.id !== it.id; });
       saveQueue(); renderQueue();
     };
@@ -639,19 +714,14 @@ function renderItem(item) {
   jobsEl.className = "queue-jobs";
 
   item.jobs.forEach(function (job) {
-    jobsEl.appendChild(renderJobRow(job));
+    jobsEl.appendChild(renderJobRow(job, item));
   });
-
-  // Fix job row
-  if (item.fixJob) {
-    jobsEl.appendChild(renderFixRow(item.fixJob));
-  }
 
   card.appendChild(jobsEl);
   return card;
 }
 
-function renderJobRow(job) {
+function renderJobRow(job, item) {
   var row = document.createElement("div");
   row.className = "queue-job";
 
@@ -686,6 +756,22 @@ function renderJobRow(job) {
     row.appendChild(progEl);
   }
 
+  if (job.state === "failed") {
+    var retryBtn = document.createElement("button");
+    retryBtn.className = "job-retry";
+    retryBtn.textContent = "Retry";
+    retryBtn.title = "Set this task back to pending and resend";
+    retryBtn.addEventListener("click", (function (it, j) {
+      return function () {
+        j.state = "pending"; j.taskId = null;
+        j.progress = 0; j.errorMsg = ""; j.candidateIndex = 0;
+        if (it.overallState === "failed") it.overallState = "pending";
+        saveQueue(); renderQueue(); tick();
+      };
+    })(item, job));
+    row.appendChild(retryBtn);
+  }
+
   if (job.errorMsg) {
     var errEl = document.createElement("span");
     errEl.className = "job-error";
@@ -696,50 +782,7 @@ function renderJobRow(job) {
   return row;
 }
 
-function renderFixRow(fix) {
-  var row = document.createElement("div");
-  row.className = "queue-job";
 
-  var slotEl = document.createElement("span");
-  slotEl.className = "job-slot";
-  slotEl.style.color = "#c70";
-  slotEl.textContent = "FIX";
-
-  var nameEl = document.createElement("span");
-  nameEl.className = "job-name";
-  nameEl.textContent = "file_fixer";
-
-  var stEl = document.createElement("span");
-  stEl.className = "job-status " + fix.state;
-  stEl.textContent = fix.state;
-
-  row.appendChild(slotEl);
-  row.appendChild(nameEl);
-  row.appendChild(stEl);
-
-  if (fix.taskId) {
-    var tidEl = document.createElement("span");
-    tidEl.className = "job-taskid";
-    tidEl.textContent = "#" + fix.taskId;
-    row.appendChild(tidEl);
-  }
-
-  if ((fix.state === "queued" || fix.state === "running") && fix.progress > 0) {
-    var progEl = document.createElement("span");
-    progEl.className = "job-progress";
-    progEl.textContent = fix.progress + "%";
-    row.appendChild(progEl);
-  }
-
-  if (fix.errorMsg) {
-    var errEl = document.createElement("span");
-    errEl.className = "job-error";
-    errEl.textContent = fix.errorMsg;
-    row.appendChild(errEl);
-  }
-
-  return row;
-}
 
 function updateStatusBar() {
   var total   = queueItems.length;

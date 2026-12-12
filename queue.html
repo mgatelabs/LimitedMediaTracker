@@ -76,6 +76,18 @@
     }
     .queue-folder-header:first-child { margin-top: 0; }
 
+    /* ── Folder toolbar (Fix Folder + fix status) ── */
+    .queue-folder-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 3px 2px 5px;
+      margin-top: 2px;
+      flex-shrink: 0;
+      min-height: 26px;
+    }
+    .queue-folder-toolbar .job-error { max-width: 220px; }
+
     /* ── Queue item card ── */
     .queue-item {
       flex-shrink: 0;   /* keep natural height; the list scrolls instead of squishing */
@@ -196,6 +208,20 @@
       color: #448;
       white-space: nowrap;
     }
+
+    .job-retry {
+      padding: 1px 8px;
+      font-size: 10px;
+      font-weight: 600;
+      border: 1px solid #d98;
+      border-radius: 3px;
+      background: none;
+      color: #c55;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .job-retry:hover { background: #fee; }
 
     /* ── No LMS config warning ── */
     #noConfigMsg {
