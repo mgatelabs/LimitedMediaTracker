@@ -28,6 +28,8 @@ EXTENSION_FILES = [
     "popup-launcher.html",
     "window.html",
     "window.js",
+    "queue.html",
+    "queue.js",
     "icon-16.png",
     "icon-32.png",
     "icon-96.png",
